@@ -10,11 +10,11 @@ import { createClient } from '@libsql/client';
 // production, so the live deployment always reports the production database.
 function resolveDb(): { source: string; url: string | undefined; authToken: string | undefined } {
   const allowDevDb = process.env.VERCEL_ENV !== 'production';
-  if (allowDevDb && process.env.CRSTL_DEV_TURSO_DATABASE_URL) {
-    return { source: 'dev', url: process.env.CRSTL_DEV_TURSO_DATABASE_URL, authToken: process.env.CRSTL_DEV_TURSO_AUTH_TOKEN };
+  if (allowDevDb && process.env.LEADERBOARD_HOMUZ_DEV_TURSO_DATABASE_URL) {
+    return { source: 'dev', url: process.env.LEADERBOARD_HOMUZ_DEV_TURSO_DATABASE_URL, authToken: process.env.LEADERBOARD_HOMUZ_DEV_TURSO_AUTH_TOKEN };
   }
-  if (process.env.CRSTL_TURSO_DATABASE_URL) {
-    return { source: 'production', url: process.env.CRSTL_TURSO_DATABASE_URL, authToken: process.env.CRSTL_TURSO_AUTH_TOKEN };
+  if (process.env.LEADERBOARD_HOMUZ_TURSO_DATABASE_URL) {
+    return { source: 'production', url: process.env.LEADERBOARD_HOMUZ_TURSO_DATABASE_URL, authToken: process.env.LEADERBOARD_HOMUZ_TURSO_AUTH_TOKEN };
   }
   if (process.env.TURSO_DATABASE_URL) {
     return { source: 'fallback', url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN };

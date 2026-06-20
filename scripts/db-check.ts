@@ -11,9 +11,9 @@ for (const line of readFileSync(new URL('../.env.local', import.meta.url), 'utf8
   if (m) process.env[m[1]] = m[2];
 }
 
-const url = process.env.CRSTL_DEV_TURSO_DATABASE_URL;
-const authToken = process.env.CRSTL_DEV_TURSO_AUTH_TOKEN;
-if (!url) { console.error('No CRSTL_DEV_TURSO_DATABASE_URL in .env.local'); process.exit(1); }
+const url = process.env.LEADERBOARD_HOMUZ_DEV_TURSO_DATABASE_URL;
+const authToken = process.env.LEADERBOARD_HOMUZ_DEV_TURSO_AUTH_TOKEN;
+if (!url) { console.error('No LEADERBOARD_HOMUZ_DEV_TURSO_DATABASE_URL in .env.local'); process.exit(1); }
 console.log('Connecting to', url.replace(/\/\/.*@/, '//')); // host only, no creds
 
 const db = createClient({ url, authToken });
