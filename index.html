@@ -3,24 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Crystal Defense</title>
+    <title>Hormuz Defense</title>
   </head>
   <body>
     <div id="app"></div>
 
     <div id="hud">
-      <!-- Full-screen flash for the crystal-death blast -->
+      <!-- Full-screen flash for the fort-destruction blast -->
       <div id="flash"></div>
 
       <!-- Top stats bar -->
       <div id="topbar">
         <span class="stat stat-level">LEVEL <b id="stat-level">1</b></span>
         <span class="stat">WAVE <b id="stat-wave">0 / 10</b></span>
-        <span class="stat stat-lives">LIVES <b id="stat-lives">15</b></span>
-        <span class="stat stat-gold">GOLD <b id="stat-gold">120</b></span>
-        <span class="stat stat-mana">MANA <b id="stat-mana">60</b></span>
+        <span class="stat stat-lives">BLOCKADE <b id="stat-lives">15</b></span>
+        <span class="stat stat-gold">OIL <b id="stat-gold">120</b></span>
+        <span class="stat stat-mana">WRAPS <b id="stat-mana">60</b></span>
         <span class="stat stat-score">SCORE <b id="stat-score">0</b></span>
-        <span class="stat stat-boss hidden" id="stat-boss-wrap">BOSS <b id="stat-boss">&times;1</b></span>
+        <span class="stat stat-boss hidden" id="stat-boss-wrap">WARSHIP <b id="stat-boss">&times;1</b></span>
       </div>
 
       <!-- Active run mutators -->
@@ -28,16 +28,16 @@
 
       <!-- Build palette + abilities -->
       <div id="sidebar">
-        <h3>BUILD TOWERS</h3>
+        <h3>BUILD BATTERIES</h3>
         <div id="palette"></div>
         <div id="next-wave">NEXT: <b id="next-hint">&mdash;</b></div>
-        <h3 class="abilities-title">SPECIAL ABILITIES</h3>
+        <h3 class="abilities-title">FIRE SUPPORT</h3>
         <div id="abilities"></div>
         <p id="hint">
-          1&ndash;6 build &middot; click a tower to upgrade (Lv.5) / sell.
-          <br />Buy &amp; upgrade abilities with gold, cast with Q/W/E.
-          <br />Clear 10 waves &rarr; new map, harder level,
-          <br />towers salvaged for 60%. Survive!
+          1&ndash;6 build &middot; click a battery to upgrade (Lv.5) / sell.
+          <br />Buy &amp; upgrade fire support with oil, call in with Q/W/E.
+          <br />Hold the strait 10 waves &rarr; harder convoys,
+          <br />batteries salvaged for 60%. Don't let them through!
         </p>
       </div>
 
@@ -65,8 +65,8 @@
       <!-- Front-door splash screen -->
       <div id="splash">
         <div id="splash-box">
-          <h1 class="splash-title">CRYSTAL&nbsp;DEFENSE</h1>
-          <p class="splash-tag">Endless 3D tower defense — hold the line, protect the crystal.</p>
+          <h1 class="splash-title">HORMUZ&nbsp;DEFENSE</h1>
+          <p class="splash-tag">Endless 3D coastal defense — blockade the Strait of Hormuz, sink the convoys, hold off the US Navy.</p>
           <div id="splash-menu">
             <button id="btn-start" class="btn primary big">&#9654; Start Game</button>
             <button id="btn-daily" class="btn big">&#9733; Daily Challenge</button>
@@ -100,7 +100,7 @@
       <!-- Win / lose overlay -->
       <div id="overlay" class="hidden">
         <div id="overlay-box">
-          <h1 id="overlay-title">Crystal Defense</h1>
+          <h1 id="overlay-title">Hormuz Defense</h1>
           <p id="overlay-sub"></p>
           <div id="initials-entry" class="hidden">
             <p class="entry-label">NEW HIGH SCORE &mdash; ENTER YOUR INITIALS</p>

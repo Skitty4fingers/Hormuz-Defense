@@ -1,59 +1,88 @@
 import * as THREE from 'three';
 import { chance, pick, randInt, randRange } from './rng';
 import type { RNG } from './rng';
-import { dirtTextures, grassTextures, oceanTexture, rockTexture, streamTexture } from './textures';
+import { oceanTexture, rockTexture, sandTextures, streamTexture } from './textures';
 
 export const COLS = 16;
 export const ROWS = 12;
 export const CELL = 2;
 
 /**
- * The island map. Procedural per run/level:
- * - the enemy path snakes left-to-right through three random columns
- * - a stream cuts north-south across the island (unbuildable); where the
- *   path crosses it, a plank bridge is drawn
- * - foliage (pines, round trees, bushes, mushrooms, rocks, reeds, flowers)
- *   is scattered randomly; large pieces block building
+ * The Strait of Hormuz. Unlike the old procedural island, the coastline is a
+ * FIXED authored layout shaped to evoke the strait — Iran's coast to the north,
+ * the Musandam peninsula to the south, a desert headland by the ocean exit, and
+ * open sea around the margins. Only the difficulty (and a little desert dressing)
+ * changes from level to level.
+ *
+ *   '#' = desert land (buildable shore)   '.' = water (open sea + shipping lane)
+ *
+ * The shipping lane is carved by WAYPOINTS_GRID: ships leave the oil port in the
+ * west, snake through the strait, and sail out into the Gulf of Oman in the SE.
  */
+const LAYOUT = [
+  '################',
+  '################',
+  '........########',
+  '........########',
+  '######..########',
+  '######..########',
+  '######.......###',
+  '######.......###',
+  '###########..###',
+  '###########.....',
+  '##########......',
+  '#######.........',
+];
+
+// A double-wide shipping lane; the waypoints run down its centreline (fractional
+// grid coords so ships sail the middle of the 2-cell channel).
+const WAYPOINTS_GRID: [number, number][] = [
+  [-1, 2.5], [6.5, 2.5], [6.5, 6.5], [11.5, 6.5], [11.5, 9.5], [16, 9.5],
+];
+
+/** Sea surface height; desert tiles rise just above it. */
+const WATER_Y = -0.12;
+
 export class GameMap {
   readonly waypoints: THREE.Vector3[] = [];
   readonly totalLength: number;
   readonly spawnPosition: THREE.Vector3;
   readonly basePosition: THREE.Vector3;
+  /** Where the coastal fort (the thing whose blockade you defend) stands. */
+  readonly fortPosition: THREE.Vector3;
 
   private root = new THREE.Group();
   private scene: THREE.Scene;
-  private waypointsGrid: [number, number][];
   private segLengths: number[] = [];
   private pathCells = new Set<string>();
-  private streamCells = new Set<string>();
   private blockedCells = new Set<string>();
   private occupiedCells = new Set<string>();
-  private crystal!: THREE.Mesh;
-  private crystalMat!: THREE.MeshStandardMaterial;
-  private crystalBase = new THREE.Vector3();
-  private crystalLight!: THREE.PointLight;
+
+  // Coastal fort (formerly the crystal): the blockade strongpoint at the exit.
+  private fort!: THREE.Group;
+  private fortMat!: THREE.MeshStandardMaterial;
+  private fortLight!: THREE.PointLight;
+  private fortBase = new THREE.Vector3();
+  private flag!: THREE.Mesh;
   private flashTime = 0;
-  private crystalDead = false;
+  private fortDead = false;
   private explodeTime = 0;
-  private crystalDebris: {
+  private fortDebris: {
     mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3; mat: THREE.MeshStandardMaterial;
   }[] = [];
-  private portal!: THREE.Mesh;
-  private portalMat!: THREE.MeshStandardMaterial;
-  private portalLight!: THREE.PointLight;
-  private portalSwirl!: THREE.Mesh;
-  private portalSwirlMat!: THREE.MeshBasicMaterial;
-  private portalOrbs: { mesh: THREE.Mesh; angle: number; speed: number; radius: number }[] = [];
-  private portalBurstTime = 0;
-  private portalClock = 0;
+
+  // Oil port (formerly the portal): where the ships depart.
+  private flareMat!: THREE.MeshBasicMaterial;
+  private flareLight!: THREE.PointLight;
+  private splashes: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; t: number }[] = [];
+  private buoys: { mesh: THREE.Object3D; phase: number }[] = [];
+  private clock = 0;
 
   constructor(scene: THREE.Scene, rng: RNG) {
     this.scene = scene;
     scene.add(this.root);
 
-    this.waypointsGrid = this.generatePath(rng);
-    for (const [c, r] of this.waypointsGrid) this.waypoints.push(this.gridToWorld(c, r));
+    for (const [c, r] of WAYPOINTS_GRID) this.waypoints.push(this.gridToWorld(c, r));
     let total = 0;
     for (let i = 0; i < this.waypoints.length - 1; i++) {
       const len = this.waypoints[i].distanceTo(this.waypoints[i + 1]);
@@ -63,49 +92,18 @@ export class GameMap {
     this.totalLength = total;
     this.spawnPosition = this.waypoints[0].clone();
     this.basePosition = this.waypoints[this.waypoints.length - 1].clone();
+    this.fortPosition = this.gridToWorld(13.4, 8).setY(0);
 
     this.computePathCells();
-    this.generateStream(rng);
-    this.buildGround(rng);
     this.buildWater();
-    this.buildPortal();
-    this.buildBase();
+    this.buildGround(rng);
+    this.buildPort();
+    this.buildFort();
+    this.buildBoom();
     this.buildDecorations(rng);
   }
 
-  /** Random snake: spawn left, exit right, zig-zagging at three random columns. */
-  private generatePath(rng: RNG): [number, number][] {
-    const c1 = randInt(rng, 2, 4);
-    const c2 = randInt(rng, 6, 8);
-    const c3 = randInt(rng, 10, 13);
-    const top = () => randInt(rng, 1, 4);
-    const bottom = () => randInt(rng, 7, 10);
-    const flip = chance(rng, 0.5); // start high or low
-    const r0 = flip ? bottom() : top();
-    const r1 = flip ? top() : bottom();
-    const r2 = flip ? bottom() : top();
-    const r3 = flip ? top() : bottom();
-    return [
-      [-1, r0], [c1, r0], [c1, r1], [c2, r1], [c2, r2], [c3, r2], [c3, r3], [COLS, r3],
-    ];
-  }
-
-  /**
-   * A straight north-south stream at a column at least 2 away from every
-   * vertical path segment, so every path crossing is perpendicular (= bridge).
-   */
-  private generateStream(rng: RNG): void {
-    const verticals = [this.waypointsGrid[1][0], this.waypointsGrid[3][0], this.waypointsGrid[5][0]];
-    const candidates: number[] = [];
-    for (let c = 1; c <= COLS - 2; c++) {
-      if (verticals.every((v) => Math.abs(v - c) >= 2)) candidates.push(c);
-    }
-    if (candidates.length === 0) return; // extremely unlikely; just skip the stream
-    const col = pick(rng, candidates);
-    for (let r = 0; r < ROWS; r++) this.streamCells.add(`${col},${r}`);
-  }
-
-  /** Remove every map object from the scene (used on restart/level-up for a new layout). */
+  /** Remove every map object from the scene (used on restart/level-up). */
   dispose(): void {
     this.scene.remove(this.root);
     this.root.traverse((o) => {
@@ -132,6 +130,11 @@ export class GameMap {
     return col >= 0 && col < COLS && row >= 0 && row < ROWS;
   }
 
+  /** True where the authored layout marks desert land. */
+  private isLand(col: number, row: number): boolean {
+    return this.inBounds(col, row) && LAYOUT[row][col] === '#';
+  }
+
   isPath(col: number, row: number): boolean {
     return this.pathCells.has(`${col},${row}`);
   }
@@ -139,9 +142,8 @@ export class GameMap {
   canBuild(col: number, row: number): boolean {
     const key = `${col},${row}`;
     return (
-      this.inBounds(col, row) &&
+      this.isLand(col, row) &&
       !this.pathCells.has(key) &&
-      !this.streamCells.has(key) &&
       !this.blockedCells.has(key) &&
       !this.occupiedCells.has(key)
     );
@@ -155,7 +157,7 @@ export class GameMap {
     this.occupiedCells.delete(`${col},${row}`);
   }
 
-  /** Position along the path at the given travelled distance. */
+  /** Position along the lane at the given travelled distance. */
   pointAt(dist: number, out: THREE.Vector3): THREE.Vector3 {
     let d = Math.max(0, Math.min(dist, this.totalLength));
     for (let i = 0; i < this.segLengths.length; i++) {
@@ -168,32 +170,49 @@ export class GameMap {
     return out.copy(this.waypoints[this.waypoints.length - 1]);
   }
 
-  /** Trigger the crystal's "taking damage" animation (red flash + shake). */
-  flashCrystal(): void {
+  /** A good offshore anchor (along the strait) for the i-th battleship of a wave. */
+  bossAnchorDist(index: number): number {
+    return this.totalLength * (0.42 + index * 0.07);
+  }
+
+  /** Trigger the fort's "taking damage" animation (red flash + shake). */
+  flashFort(): void {
     this.flashTime = 0.5;
   }
 
-  /** Dramatic finale when the crystal dies: shatter into glowing debris + a blinding flash. */
-  explodeCrystal(): void {
-    if (this.crystalDead) return;
-    this.crystalDead = true;
+  /** A ship just departed the oil port: kick a little wake splash + flare flash. */
+  portBurst(): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xbfe6ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.5, 20).rotateX(-Math.PI / 2), mat);
+    ring.position.copy(this.spawnPosition).setY(WATER_Y + 0.04);
+    this.root.add(ring);
+    this.splashes.push({ mesh: ring, mat, t: 0 });
+  }
+
+  /** Dramatic finale when the fort falls: it crumbles into debris + an oil fire. */
+  explodeFort(): void {
+    if (this.fortDead) return;
+    this.fortDead = true;
     this.explodeTime = 1.2;
-    this.crystal.visible = false;
-    for (let i = 0; i < 18; i++) {
+    this.fort.visible = false;
+    for (let i = 0; i < 20; i++) {
       const mat = new THREE.MeshStandardMaterial({
-        color: 0x9fe8ff, emissive: 0x55ccff, emissiveIntensity: 2.8,
-        roughness: 0.2, metalness: 0.3,
+        color: 0xc9a063, emissive: 0xff5a1e, emissiveIntensity: 2.4,
+        roughness: 0.8, metalness: 0.1,
       });
       const shard = new THREE.Mesh(
-        new THREE.TetrahedronGeometry(0.16 + Math.random() * 0.3), mat,
+        new THREE.BoxGeometry(0.2 + Math.random() * 0.3, 0.2 + Math.random() * 0.3, 0.2 + Math.random() * 0.3),
+        mat,
       );
-      shard.position.copy(this.crystalBase);
+      shard.position.copy(this.fortBase);
       this.root.add(shard);
       const a = Math.random() * Math.PI * 2;
-      const out = 3 + Math.random() * 5;
-      this.crystalDebris.push({
+      const outv = 3 + Math.random() * 5;
+      this.fortDebris.push({
         mesh: shard,
-        vel: new THREE.Vector3(Math.cos(a) * out, 4 + Math.random() * 8, Math.sin(a) * out),
+        vel: new THREE.Vector3(Math.cos(a) * outv, 4 + Math.random() * 8, Math.sin(a) * outv),
         spin: new THREE.Vector3(
           (Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9,
         ),
@@ -202,14 +221,15 @@ export class GameMap {
     }
   }
 
-  /** Idle animation for the portal and crystal, plus the damage flash. */
+  /** Idle animation: flowing water, the flare flame, bobbing buoys, the fort. */
   update(dt: number): void {
-    if (this.crystalDead) {
-      // Light flash decays from a blinding peak; debris flies out under gravity and fades.
+    this.clock += dt;
+
+    if (this.fortDead) {
       this.explodeTime = Math.max(0, this.explodeTime - dt);
-      this.crystalLight.color.setHex(0xfff0c0);
-      this.crystalLight.intensity = 28 + this.explodeTime * 260;
-      for (const d of this.crystalDebris) {
+      this.fortLight.color.setHex(0xff8a3c);
+      this.fortLight.intensity = 22 + this.explodeTime * 220;
+      for (const d of this.fortDebris) {
         d.vel.y -= 16 * dt;
         d.mesh.position.addScaledVector(d.vel, dt);
         d.mesh.rotation.x += d.spin.x * dt;
@@ -224,57 +244,60 @@ export class GameMap {
         }
       }
     } else {
-      this.crystal.rotation.y += dt * 1.2;
-      this.crystal.position.y = this.crystalBase.y + Math.sin(performance.now() * 0.002) * 0.18;
+      // Flag waves; fort holds.
+      this.flag.rotation.z = Math.sin(this.clock * 3) * 0.18;
+      this.flag.scale.x = 1 + Math.sin(this.clock * 6) * 0.06;
     }
 
-    // Flowing water: scroll the shared textures (stream fast, ocean lazy).
-    streamTexture().offset.y -= dt * 0.06;
+    // Flowing sea: scroll the shared water textures.
+    streamTexture().offset.y -= dt * 0.05;
     oceanTexture().offset.x += dt * 0.006;
     oceanTexture().offset.y += dt * 0.004;
 
-    // Portal: slow ring spin, breathing glow, orbiting orbs, spawn burst flash.
-    this.portalClock += dt;
-    this.portal.rotation.z += dt * 0.8;
-    this.portalBurstTime = Math.max(0, this.portalBurstTime - dt);
-    const pulse = 0.5 + 0.5 * Math.sin(this.portalClock * 2.6);
-    const burst = this.portalBurstTime / 0.4;
-    this.portalMat.emissiveIntensity = 1.8 + pulse * 0.9 + burst * 2.5;
-    this.portalLight.intensity = 26 + pulse * 14 + burst * 70;
-    this.portalSwirlMat.opacity = 0.2 + pulse * 0.18 + burst * 0.5;
-    const swirlScale = 0.85 + pulse * 0.15 + burst * 0.35;
-    this.portalSwirl.scale.setScalar(swirlScale);
-    for (const orb of this.portalOrbs) {
-      orb.angle += orb.speed * dt;
-      // Orbit in the ring's plane (the ring faces +X) with a little lateral wobble.
-      orb.mesh.position.set(
-        this.portal.position.x + Math.sin(this.portalClock * 3 + orb.angle) * 0.15,
-        this.portal.position.y + Math.cos(orb.angle) * orb.radius,
-        this.portal.position.z + Math.sin(orb.angle) * orb.radius,
-      );
+    // Oil-port flare flame flicker.
+    const flick = 0.7 + Math.random() * 0.3;
+    this.flareMat.opacity = 0.65 + flick * 0.35;
+    this.flareLight.intensity = 8 + flick * 6;
+
+    // Buoys bob on the swell.
+    for (const b of this.buoys) {
+      b.mesh.position.y = WATER_Y + 0.18 + Math.sin(this.clock * 2 + b.phase) * 0.08;
+      b.mesh.rotation.z = Math.sin(this.clock * 1.6 + b.phase) * 0.12;
     }
 
-    if (!this.crystalDead) {
+    // Expanding port wake rings.
+    for (const s of this.splashes) {
+      s.t += dt / 0.6;
+      const sc = 0.4 + s.t * 2.4;
+      s.mesh.scale.set(sc, 1, sc);
+      s.mat.opacity = Math.max(0, 0.6 * (1 - s.t));
+    }
+    this.splashes = this.splashes.filter((s) => {
+      if (s.t >= 1) { this.root.remove(s.mesh); s.mesh.geometry.dispose(); s.mat.dispose(); return false; }
+      return true;
+    });
+
+    if (!this.fortDead) {
       if (this.flashTime > 0) {
         this.flashTime = Math.max(0, this.flashTime - dt);
         const k = this.flashTime / 0.5;
-        this.crystalMat.emissive.setHex(0x2299ee).lerp(new THREE.Color(0xff2030), k);
-        this.crystalMat.emissiveIntensity = 2.4 + k * 1.5;
-        this.crystal.position.x = this.crystalBase.x + (Math.random() - 0.5) * 0.35 * k;
-        this.crystal.position.z = this.crystalBase.z + (Math.random() - 0.5) * 0.35 * k;
+        this.fortMat.emissive.setHex(0x221204).lerp(new THREE.Color(0xff2030), k);
+        this.fortMat.emissiveIntensity = 0.3 + k * 2.0;
+        this.fort.position.x = this.fortBase.x + (Math.random() - 0.5) * 0.3 * k;
+        this.fort.position.z = this.fortBase.z + (Math.random() - 0.5) * 0.3 * k;
       } else {
-        this.crystalMat.emissive.setHex(0x2299ee);
-        this.crystalMat.emissiveIntensity = 2.4;
-        this.crystal.position.x = this.crystalBase.x;
-        this.crystal.position.z = this.crystalBase.z;
+        this.fortMat.emissive.setHex(0x221204);
+        this.fortMat.emissiveIntensity = 0.18;
+        this.fort.position.x = this.fortBase.x;
+        this.fort.position.z = this.fortBase.z;
       }
     }
   }
 
   private computePathCells(): void {
-    for (let i = 0; i < this.waypointsGrid.length - 1; i++) {
-      const [c0, r0] = this.waypointsGrid[i];
-      const [c1, r1] = this.waypointsGrid[i + 1];
+    for (let i = 0; i < WAYPOINTS_GRID.length - 1; i++) {
+      const [c0, r0] = WAYPOINTS_GRID[i];
+      const [c1, r1] = WAYPOINTS_GRID[i + 1];
       const steps = Math.max(Math.abs(c1 - c0), Math.abs(r1 - r0));
       for (let s = 0; s <= steps; s++) {
         const c = c0 + Math.sign(c1 - c0) * s;
@@ -284,253 +307,243 @@ export class GameMap {
     }
   }
 
+  // ------------------------------------------------------------ terrain
+
   private buildGround(rng: RNG): void {
-    const tileGeo = new THREE.BoxGeometry(CELL * 0.97, 0.2, CELL * 0.97);
-    const streamGeo = new THREE.BoxGeometry(CELL, 0.18, CELL); // full width: no seams
-    const grass = grassTextures();
-    const dirt = dirtTextures();
+    const tileGeo = new THREE.BoxGeometry(CELL, 0.5, CELL);
+    const sand = sandTextures();
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        const key = `${c},${r}`;
-        const isPath = this.pathCells.has(key);
-        const isStream = this.streamCells.has(key);
-
-        if (isStream && !isPath) {
-          // Stream water: slightly sunken glossy tile; the shared texture's
-          // offset is animated in update() so the whole stream flows.
-          const mat = new THREE.MeshStandardMaterial({
-            color: 0xffffff, map: streamTexture(), roughness: 0.3, metalness: 0.25,
-            emissive: 0x123a66, emissiveIntensity: 0.5,
-          });
-          mat.color.offsetHSL(0, 0, (rng() - 0.5) * 0.04);
-          const tile = new THREE.Mesh(streamGeo, mat);
-          tile.position.copy(this.gridToWorld(c, r));
-          tile.position.y = -0.13; // top sits below the grass
-          this.root.add(tile);
-          continue;
-        }
-
-        // Texture carries the pigment; the material color is a near-white
-        // tint that keeps the checkerboard and per-tile variation.
-        const tint = isPath ? 0xffffff : (c + r) % 2 === 0 ? 0xe3eedd : 0xffffff;
+        if (!this.isLand(c, r)) continue; // water cells show the ocean plane below
+        // Smooth, even sand — a touch paler right at the waterline (a beach),
+        // no checkerboard, just gentle per-tile variation over the texture.
+        const coast = this.touchesWater(c, r);
+        const tint = coast ? 0xf2e6c6 : 0xffffff;
         const mat = new THREE.MeshStandardMaterial({
-          color: tint, map: pick(rng, isPath ? dirt : grass), roughness: 1,
+          color: tint, map: pick(rng, sand), roughness: 1,
         });
-        mat.color.offsetHSL(0, 0, (rng() - 0.5) * 0.05);
+        mat.color.offsetHSL(0, 0, (rng() - 0.5) * 0.02);
         const tile = new THREE.Mesh(tileGeo, mat);
         tile.position.copy(this.gridToWorld(c, r));
-        tile.position.y = -0.1;
+        tile.position.y = -0.25; // top sits at y = 0 (where batteries stand)
         tile.receiveShadow = true;
         this.root.add(tile);
-
-        // Path crossing the stream: lay a plank bridge over the path tile.
-        if (isStream && isPath) this.buildBridge(c, r);
       }
     }
-
-    // Rocky cliff under the island.
-    const cliff = new THREE.Mesh(
-      new THREE.BoxGeometry(COLS * CELL + 2, 1.6, ROWS * CELL + 2),
-      new THREE.MeshStandardMaterial({ color: 0xc8ccd8, map: rockTexture(), roughness: 1 }),
-    );
-    cliff.position.y = -1.0;
-    cliff.receiveShadow = true;
-    this.root.add(cliff);
   }
 
-  /** Plank bridge: deck boards across the walking direction + side rails. */
-  private buildBridge(col: number, row: number): void {
-    const pos = this.gridToWorld(col, row);
-    const plankMat = new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.9 });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x5e3f24, roughness: 0.9 });
-    const group = new THREE.Group();
-
-    // Path runs along X here (stream is never parallel to the path).
-    const plankGeo = new THREE.BoxGeometry(0.42, 0.1, CELL * 0.96);
-    for (let i = 0; i < 4; i++) {
-      const plank = new THREE.Mesh(plankGeo, plankMat);
-      plank.position.set(-0.72 + i * 0.48, 0.07, 0);
-      group.add(plank);
-    }
-    const railGeo = new THREE.BoxGeometry(CELL * 0.98, 0.4, 0.1);
-    for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(railGeo, railMat);
-      rail.position.set(0, 0.3, side * 0.85);
-      group.add(rail);
-    }
-
-    group.position.copy(pos);
-    group.traverse((o) => (o.castShadow = true));
-    this.root.add(group);
+  /** True if any 4-neighbour of a land cell is water (a coastline tile). */
+  private touchesWater(c: number, r: number): boolean {
+    return !this.isLand(c - 1, r) || !this.isLand(c + 1, r) ||
+      !this.isLand(c, r - 1) || !this.isLand(c, r + 1);
   }
 
   private buildWater(): void {
+    // One big sea: the shipping lane and open ocean are simply the water that
+    // shows between the raised desert tiles, out to the horizon.
     const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(320, 320).rotateX(-Math.PI / 2),
+      new THREE.PlaneGeometry(360, 360).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({
-        // Darker tint over the shared water texture for deep ocean.
-        color: 0x4a5f80, map: oceanTexture(), roughness: 0.5, metalness: 0.15,
-        emissive: 0x0a2038, emissiveIntensity: 0.5,
+        color: 0x2f6f8f, map: oceanTexture(), roughness: 0.45, metalness: 0.2,
+        emissive: 0x07283a, emissiveIntensity: 0.5,
       }),
     );
-    water.position.y = -1.4;
+    water.position.y = WATER_Y;
+    water.receiveShadow = true;
     this.root.add(water);
   }
 
-  private buildPortal(): void {
-    this.portalMat = new THREE.MeshStandardMaterial({
-      color: 0x8b5cf6, emissive: 0x7c3aed, emissiveIntensity: 2.2,
-    });
-    this.portal = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.18, 16, 48), this.portalMat);
-    this.portal.rotation.y = Math.PI / 2; // path always leaves the spawn along +X
-    this.portal.position.copy(this.spawnPosition);
-    this.portal.position.y = 1.3;
-    this.root.add(this.portal);
+  // ------------------------------------------------------------ oil port (spawn)
 
-    // Additive "energy film" filling the ring; breathes with the pulse.
-    this.portalSwirlMat = new THREE.MeshBasicMaterial({
-      color: 0xb98cff, transparent: true, opacity: 0.3, side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    this.portalSwirl = new THREE.Mesh(new THREE.CircleGeometry(0.92, 40), this.portalSwirlMat);
-    this.portalSwirl.rotation.y = Math.PI / 2;
-    this.portalSwirl.position.copy(this.portal.position);
-    this.root.add(this.portalSwirl);
+  private buildPort(): void {
+    const group = new THREE.Group();
+    const steel = new THREE.MeshStandardMaterial({ color: 0x8c9097, roughness: 0.7, metalness: 0.4 });
+    const tankMat = new THREE.MeshStandardMaterial({ color: 0xcdb486, roughness: 0.85 });
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x6e5636, roughness: 0.9 });
+    const pipeMat = new THREE.MeshStandardMaterial({ color: 0x55606b, roughness: 0.6, metalness: 0.5 });
 
-    // Energy orbs orbiting in the ring's plane.
-    const orbMat = new THREE.MeshBasicMaterial({ color: 0xa97fff });
-    orbMat.color.multiplyScalar(2.2); // HDR so the orbs bloom
-    for (let i = 0; i < 5; i++) {
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), orbMat);
-      this.root.add(orb);
-      this.portalOrbs.push({
-        mesh: orb,
-        angle: (i / 5) * Math.PI * 2,
-        speed: 1.4 + i * 0.35,
-        radius: 1.05 - (i % 2) * 0.25,
-      });
+    // Storage-tank farm on the headland behind the lane mouth.
+    for (const [tx, tz, tr] of [[-1.0, -1.6, 0.8], [0.7, -1.9, 0.95], [-0.4, -3.0, 0.7]]) {
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(tr, tr, tr * 1.4, 20), tankMat);
+      tank.position.set(tx, tr * 0.7, tz);
+      tank.castShadow = true;
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(tr, tr * 0.96, 0.12, 20), steel);
+      lid.position.set(tx, tr * 1.4, tz);
+      group.add(tank, lid);
     }
 
-    this.portalLight = new THREE.PointLight(0x9d6bff, 30, 11);
-    this.portalLight.position.copy(this.portal.position);
-    this.root.add(this.portalLight);
-  }
+    // A flare stack with a flickering flame (lit at the start of the run).
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.6, 12), pipeMat);
+    stack.position.set(1.9, 1.3, -2.4);
+    stack.castShadow = true;
+    group.add(stack);
+    this.flareMat = new THREE.MeshBasicMaterial({ color: 0xff7a1e, transparent: true, opacity: 0.9 });
+    this.flareMat.color.multiplyScalar(2);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.8, 10), this.flareMat);
+    flame.position.set(1.9, 3.0, -2.4);
+    group.add(flame);
+    this.flareLight = new THREE.PointLight(0xff7a2a, 10, 9);
+    this.flareLight.position.set(1.9, 3.1, -2.4);
+    group.add(this.flareLight);
 
-  /** Flash the portal when something comes through it. */
-  portalBurst(): void {
-    this.portalBurstTime = 0.4;
-  }
-
-  private buildBase(): void {
-    const platform = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.7, 2.0, 0.7, 8),
-      new THREE.MeshStandardMaterial({ color: 0x44506b, roughness: 0.8 }),
-    );
-    platform.position.copy(this.basePosition);
-    platform.position.y = 0.35;
-    platform.castShadow = true;
-    this.root.add(platform);
-
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const pylon = new THREE.Mesh(
-        new THREE.ConeGeometry(0.18, 1.1, 6),
-        new THREE.MeshStandardMaterial({
-          color: 0x55ccff, emissive: 0x2299ee, emissiveIntensity: 1.4,
-        }),
-      );
-      pylon.position.set(
-        this.basePosition.x + Math.cos(a) * 1.45, 1.0,
-        this.basePosition.z + Math.sin(a) * 1.45,
-      );
-      this.root.add(pylon);
+    // A jetty/dock reaching out to the lane, with a loading gantry over the water.
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.18, 1.2), deckMat);
+    deck.position.set(0.3, 0.02, 0.4);
+    group.add(deck);
+    for (const gx of [-0.5, 0.8]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 6), pipeMat);
+      leg.position.set(gx, -0.2, 0.7);
+      group.add(leg);
     }
+    const gantry = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.0, 0.16), steel);
+    gantry.position.set(0.9, 0.6, 0.5);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.4), steel);
+    arm.position.set(0.9, 1.05, 0.0);
+    group.add(gantry, arm);
 
-    this.crystalMat = new THREE.MeshStandardMaterial({
-      color: 0x55ccff, emissive: 0x2299ee, emissiveIntensity: 2.4,
-      roughness: 0.2, metalness: 0.3,
-    });
-    this.crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.9), this.crystalMat);
-    this.crystalBase.copy(this.basePosition).setY(2.0);
-    this.crystal.position.copy(this.crystalBase);
-    this.crystal.castShadow = true;
-    this.root.add(this.crystal);
-
-    this.crystalLight = new THREE.PointLight(0x55ccff, 40, 12);
-    this.crystalLight.position.copy(this.crystalBase);
-    this.crystalLight.position.y += 1;
-    this.root.add(this.crystalLight);
+    group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+    group.position.copy(this.gridToWorld(1, 1));
+    this.root.add(group);
   }
 
-  // ------------------------------------------------------------ decorations
+  // ------------------------------------------------------------ coastal fort (base)
 
-  /** Large foliage/rocks (block their cell) + small non-blocking dressing. */
+  private buildFort(): void {
+    const stoneA = new THREE.MeshStandardMaterial({ color: 0xc9a86d, roughness: 0.95 });
+    const stoneB = new THREE.MeshStandardMaterial({ color: 0xb8945a, roughness: 0.95 });
+    const group = new THREE.Group();
+
+    // A low sand-stone bastion: a stepped base + a round keep with battlements.
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 2.6), stoneB);
+    base.position.y = 0.35;
+    group.add(base);
+    this.fortMat = new THREE.MeshStandardMaterial({
+      color: 0xceb072, emissive: 0x221204, emissiveIntensity: 0.18, roughness: 0.95,
+    });
+    const keep = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.15, 1.7, 16), this.fortMat);
+    keep.position.y = 1.5;
+    group.add(keep);
+    // Crenellations around the parapet.
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.42, 0.3), stoneA);
+      merlon.position.set(Math.cos(a) * 1.0, 2.45, Math.sin(a) * 1.0);
+      group.add(merlon);
+    }
+    // Flagpole + banner on top.
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.4, 6), stoneA);
+    pole.position.set(0, 3.1, 0);
+    group.add(pole);
+    const flagMat = new THREE.MeshStandardMaterial({
+      color: 0x2e9e6b, emissive: 0x16613f, emissiveIntensity: 0.4, side: THREE.DoubleSide,
+    });
+    this.flag = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.45), flagMat);
+    this.flag.position.set(0.37, 3.55, 0);
+    group.add(this.flag);
+
+    group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+    this.fortBase.copy(this.fortPosition).setY(0);
+    group.position.copy(this.fortBase);
+    this.fort = group;
+    this.root.add(group);
+
+    this.fortLight = new THREE.PointLight(0xffcaa0, 16, 12);
+    this.fortLight.position.copy(this.fortBase).setY(3.0);
+    this.root.add(this.fortLight);
+  }
+
+  /** Buoy boom strung across the lane mouth at the ocean exit. */
+  private buildBoom(): void {
+    const buoyMat = new THREE.MeshStandardMaterial({
+      color: 0xff5a3c, emissive: 0xff3a1e, emissiveIntensity: 0.8, roughness: 0.5,
+    });
+    const exit = this.basePosition;
+    for (let i = -2; i <= 2; i++) {
+      const buoy = new THREE.Group();
+      const float = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), buoyMat);
+      const top = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 8), buoyMat);
+      top.position.y = 0.28;
+      buoy.add(float, top);
+      // Strung perpendicular to the lane's final (eastward) heading.
+      buoy.position.set(exit.x - 1.6 + Math.abs(i) * 0.2, WATER_Y + 0.18, exit.z + i * 0.9);
+      this.root.add(buoy);
+      this.buoys.push({ mesh: buoy, phase: i * 1.3 });
+    }
+  }
+
+  // ------------------------------------------------------------ desert dressing
+
+  /** Palms, oil derricks, rock outcrops + small dressing on the desert shore. */
   private buildDecorations(rng: RNG): void {
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 1 });
-    const birchMat = new THREE.MeshStandardMaterial({ color: 0xc9c0a8, roughness: 1 });
-    const pineMatA = new THREE.MeshStandardMaterial({ color: 0x2e6b35, roughness: 1 });
-    const pineMatB = new THREE.MeshStandardMaterial({ color: 0x3d7a2e, roughness: 1 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x4d9442, roughness: 1 });
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0x37703a, roughness: 1 });
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d8799, roughness: 1 });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0xd0413b, roughness: 0.8 });
-    const stemMat = new THREE.MeshStandardMaterial({ color: 0xe8e0d0, roughness: 0.9 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x8a6a3c, roughness: 1 });
+    const frondMat = new THREE.MeshStandardMaterial({ color: 0x5a8a3a, roughness: 1 });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0xa6905f, roughness: 1 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x6a7079, roughness: 0.6, metalness: 0.5 });
+    const barrelMat = new THREE.MeshStandardMaterial({ color: 0x3c4a3a, roughness: 0.7 });
 
     let placed = 0;
     let guard = 0;
-    while (placed < 16 && guard++ < 400) {
+    while (placed < 14 && guard++ < 400) {
       const c = Math.floor(rng() * COLS);
       const r = Math.floor(rng() * ROWS);
       if (!this.canBuild(c, r)) continue;
-      if (this.gridToWorld(c, r).distanceTo(this.basePosition) < 3.5) continue;
+      if (this.gridToWorld(c, r).distanceTo(this.fortPosition) < 3.5) continue;
 
       this.blockedCells.add(`${c},${r}`);
       const group = new THREE.Group();
       const kind = rng();
 
-      if (kind < 0.3) {
-        // Pine: stacked cones.
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.7, 8), trunkMat);
-        trunk.position.y = 0.35;
-        const lower = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.7, 8), chance(rng, 0.5) ? pineMatA : pineMatB);
-        lower.position.y = 1.5;
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.0, 8), pineMatA);
-        tip.position.y = 2.2;
-        group.add(trunk, lower, tip);
-      } else if (kind < 0.5) {
-        // Round tree: birch trunk + blobby canopy.
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.17, 1.0, 8), birchMat);
-        trunk.position.y = 0.5;
-        const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), leafMat);
-        canopy.position.y = 1.5;
-        const blob = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), bushMat);
-        blob.position.set(0.45, 1.15, 0.25);
-        group.add(trunk, canopy, blob);
-      } else if (kind < 0.65) {
-        // Bush cluster.
+      if (kind < 0.4) {
+        // Date palm: leaning trunk + a crown of fronds.
+        const h = randRange(rng, 1.4, 2.1);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, h, 8), trunkMat);
+        trunk.position.y = h / 2;
+        trunk.rotation.z = randRange(rng, -0.18, 0.18);
+        group.add(trunk);
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * Math.PI * 2;
+          const frond = new THREE.Mesh(new THREE.ConeGeometry(0.12, 1.0, 5), frondMat);
+          frond.position.set(Math.cos(a) * 0.45, h, Math.sin(a) * 0.45);
+          frond.rotation.z = Math.cos(a) * 1.1;
+          frond.rotation.x = -Math.sin(a) * 1.1;
+          group.add(frond);
+        }
+      } else if (kind < 0.7) {
+        // Oil derrick: a tapering steel lattice tower.
+        const legH = 2.4;
+        for (const [lx, lz] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]]) {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, legH, 5), steelMat);
+          leg.position.set(lx * 0.7, legH / 2, lz * 0.7);
+          leg.rotation.x = lz * 0.18;
+          leg.rotation.z = -lx * 0.18;
+          group.add(leg);
+        }
+        for (const by of [0.6, 1.3, 2.0]) {
+          const band = new THREE.Mesh(new THREE.TorusGeometry(0.26 - by * 0.05, 0.03, 6, 4), steelMat);
+          band.rotation.x = Math.PI / 2;
+          band.position.y = by;
+          group.add(band);
+        }
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.4, 4), steelMat);
+        cap.position.y = legH + 0.15;
+        group.add(cap);
+      } else if (kind < 0.85) {
+        // Stacked oil barrels.
         for (let i = 0; i < 3; i++) {
-          const s = randRange(rng, 0.3, 0.55);
-          const blob = new THREE.Mesh(new THREE.SphereGeometry(s, 8, 6), chance(rng, 0.5) ? bushMat : leafMat);
-          blob.position.set((rng() - 0.5) * 0.9, s * 0.8, (rng() - 0.5) * 0.9);
-          group.add(blob);
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.6, 12), barrelMat);
+          barrel.position.set((i - 1) * 0.5, 0.3, (rng() - 0.5) * 0.3);
+          group.add(barrel);
         }
-      } else if (kind < 0.8) {
-        // Mushrooms.
-        for (let i = 0; i < 2; i++) {
-          const h = randRange(rng, 0.25, 0.45);
-          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, h, 6), stemMat);
-          stem.position.set((rng() - 0.5) * 0.8, h / 2, (rng() - 0.5) * 0.8);
-          const cap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.2, 8), capMat);
-          cap.position.set(stem.position.x, h + 0.08, stem.position.z);
-          group.add(stem, cap);
-        }
+        const top = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.6, 12), barrelMat);
+        top.position.set(-0.25, 0.9, 0);
+        group.add(top);
       } else {
-        // Rock cluster.
-        const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 0), rockMat);
-        rock.position.y = 0.32;
+        // Rock outcrop.
+        const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 0), rockMat);
+        rock.position.y = 0.34;
         rock.rotation.set(rng() * 3, rng() * 3, rng() * 3);
-        const pebble = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), rockMat);
-        pebble.position.set(0.55, 0.14, 0.3);
+        const pebble = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 0), rockMat);
+        pebble.position.set(0.55, 0.16, 0.3);
         group.add(rock, pebble);
       }
 
@@ -540,50 +553,26 @@ export class GameMap {
       placed++;
     }
 
-    // Non-blocking flowers sprinkled on grass for color.
-    const flowerStemMat = new THREE.MeshStandardMaterial({ color: 0x3f7a35 });
-    const petalColors = [0xff6b9d, 0xffd166, 0xc77dff, 0xff9770];
-    for (let i = 0; i < 24; i++) {
+    // Non-blocking dressing: dry scrub tufts + small stones scattered on the sand.
+    const scrubMat = new THREE.MeshStandardMaterial({ color: 0x9a8a4a, roughness: 1 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xb09467, roughness: 1 });
+    for (let i = 0; i < 26; i++) {
       const c = Math.floor(rng() * COLS);
       const r = Math.floor(rng() * ROWS);
-      const key = `${c},${r}`;
-      if (this.pathCells.has(key) || this.streamCells.has(key) || this.blockedCells.has(key)) continue;
+      if (!this.isLand(c, r) || this.pathCells.has(`${c},${r}`)) continue;
       const pos = this.gridToWorld(c, r);
-      pos.x += (rng() - 0.5) * 1.3;
-      pos.z += (rng() - 0.5) * 1.3;
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 4), flowerStemMat);
-      stem.position.set(pos.x, 0.15, pos.z);
-      const petal = new THREE.Mesh(
-        new THREE.SphereGeometry(0.09, 6, 5),
-        new THREE.MeshStandardMaterial({
-          color: petalColors[Math.floor(rng() * petalColors.length)], roughness: 0.7,
-        }),
-      );
-      petal.position.set(pos.x, 0.33, pos.z);
-      this.root.add(stem, petal);
-    }
-
-    // Reeds along the stream banks.
-    const reedMat = new THREE.MeshStandardMaterial({ color: 0x4a7c3f, roughness: 1 });
-    const catkinMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 1 });
-    for (const key of this.streamCells) {
-      if (!chance(rng, 0.4)) continue;
-      const [c, r] = key.split(',').map(Number);
-      const side = chance(rng, 0.5) ? -1 : 1;
-      const bankKey = `${c + side},${r}`;
-      if (this.pathCells.has(bankKey) || this.streamCells.has(bankKey)) continue;
-      const pos = this.gridToWorld(c, r);
-      pos.x += side * CELL * 0.55;
-      for (let i = 0; i < randInt(rng, 2, 4); i++) {
-        const h = randRange(rng, 0.5, 0.9);
-        const reed = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, h, 5), reedMat);
-        reed.position.set(pos.x + (rng() - 0.5) * 0.5, h / 2, pos.z + (rng() - 0.5) * 1.2);
-        this.root.add(reed);
-        if (chance(rng, 0.5)) {
-          const catkin = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.16, 5), catkinMat);
-          catkin.position.set(reed.position.x, h + 0.08, reed.position.z);
-          this.root.add(catkin);
+      pos.x += (rng() - 0.5) * 1.4;
+      pos.z += (rng() - 0.5) * 1.4;
+      if (chance(rng, 0.5)) {
+        for (let j = 0; j < randInt(rng, 2, 4); j++) {
+          const blade = new THREE.Mesh(new THREE.ConeGeometry(0.03, randRange(rng, 0.2, 0.4), 4), scrubMat);
+          blade.position.set(pos.x + (rng() - 0.5) * 0.3, 0.16, pos.z + (rng() - 0.5) * 0.3);
+          this.root.add(blade);
         }
+      } else {
+        const stone = new THREE.Mesh(new THREE.IcosahedronGeometry(randRange(rng, 0.1, 0.18), 0), stoneMat);
+        stone.position.set(pos.x, 0.08, pos.z);
+        this.root.add(stone);
       }
     }
   }

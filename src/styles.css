@@ -719,7 +719,7 @@ body {
   text-shadow: 0 0 14px rgba(255, 60, 60, 0.6);
 }
 
-/* ---------- Crystal-death screen flash ---------- */
+/* ---------- Fort-destruction screen flash ---------- */
 #flash {
   position: absolute;
   inset: 0;
@@ -856,7 +856,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 50% 28%, rgba(24, 50, 96, 0.5), rgba(4, 7, 14, 0.9));
+  background: radial-gradient(circle at 50% 30%, rgba(48, 86, 104, 0.55), rgba(36, 28, 14, 0.55) 60%, rgba(6, 10, 16, 0.92));
   pointer-events: auto;
   transition: opacity 0.4s;
 }
@@ -870,10 +870,10 @@ body {
   align-items: center;
   text-align: center;
   padding: 30px 40px;
-  background: rgba(12, 18, 32, 0.93);
-  border: 1px solid rgba(140, 170, 220, 0.4);
+  background: rgba(16, 22, 30, 0.93);
+  border: 1px solid rgba(210, 180, 120, 0.4);
   border-radius: 18px;
-  box-shadow: 0 0 60px rgba(40, 120, 220, 0.22);
+  box-shadow: 0 0 60px rgba(210, 160, 70, 0.22);
   transform: scale(var(--ui));
   transform-origin: center;
 }
@@ -882,11 +882,11 @@ body {
   font-size: 46px;
   font-weight: 800;
   letter-spacing: 4px;
-  background: linear-gradient(180deg, #b9eeff, #4aa3ff);
+  background: linear-gradient(180deg, #ffe7b0, #d99a34);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  text-shadow: 0 0 34px rgba(80, 180, 255, 0.3);
+  text-shadow: 0 0 34px rgba(230, 170, 60, 0.35);
 }
 
 .splash-tag {

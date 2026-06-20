@@ -82,7 +82,7 @@ export interface Mutator {
 export const DRAFT_POOL: Mutator[] = [
   {
     id: 'glass-cannon', name: 'Glass Cannon', icon: '💥', category: 'draft',
-    buff: '+100% tower damage', nerf: '−5 max lives',
+    buff: '+100% battery damage', nerf: '−5 max blockade',
     apply: (m) => { m.towerDamageMult *= 2.0; m.startLivesDelta -= 5; },
   },
   {
@@ -92,7 +92,7 @@ export const DRAFT_POOL: Mutator[] = [
   },
   {
     id: 'war-economy', name: 'War Economy', icon: '💰', category: 'draft',
-    buff: '+40% kill gold', nerf: '−50% sell refund',
+    buff: '+40% kill oil', nerf: '−50% sell refund',
     apply: (m) => { m.killGoldMult *= 1.4; m.sellRefundMult *= 0.5; },
   },
   {
@@ -102,17 +102,17 @@ export const DRAFT_POOL: Mutator[] = [
   },
   {
     id: 'bulwark', name: 'Bulwark', icon: '🛡', category: 'draft',
-    buff: '+6 max lives', nerf: '−20% kill gold',
+    buff: '+6 max blockade', nerf: '−20% kill oil',
     apply: (m) => { m.startLivesDelta += 6; m.killGoldMult *= 0.8; },
   },
   {
     id: 'frenzied-core', name: 'Frenzied Core', icon: '🔵', category: 'draft',
-    buff: '+60% mana regen', nerf: '−30% max mana',
+    buff: '+60% wrap regen', nerf: '−30% max wraps',
     apply: (m) => { m.manaRegenMult *= 1.6; m.manaMaxMult *= 0.7; },
   },
   {
-    id: 'bargain-towers', name: 'Bargain Towers', icon: '🏷', category: 'draft',
-    buff: '−30% tower cost', nerf: '−15% tower damage',
+    id: 'bargain-towers', name: 'Bargain Batteries', icon: '🏷', category: 'draft',
+    buff: '−30% battery cost', nerf: '−15% battery damage',
     apply: (m) => { m.towerCostMult *= 0.7; m.towerDamageMult *= 0.85; },
   },
   {
@@ -122,7 +122,7 @@ export const DRAFT_POOL: Mutator[] = [
   },
   {
     id: 'adrenaline', name: 'Adrenaline', icon: '🔥', category: 'draft',
-    buff: '+100% boss score gain', nerf: '−25% starting gold',
+    buff: '+100% warship score gain', nerf: '−25% starting oil',
     apply: (m) => { m.bossMultGainMult *= 2.0; m.startGoldMult *= 0.75; },
   },
   {
@@ -132,7 +132,7 @@ export const DRAFT_POOL: Mutator[] = [
   },
   {
     id: 'treasury', name: 'Treasury', icon: '🏦', category: 'draft',
-    buff: '+50% starting gold', nerf: '−25% kill gold',
+    buff: '+50% starting oil', nerf: '−25% kill oil',
     apply: (m) => { m.startGoldMult *= 1.5; m.killGoldMult *= 0.75; },
   },
 ];
@@ -143,53 +143,53 @@ export const DRAFT_POOL: Mutator[] = [
 
 export const DAILY_CHALLENGES: Mutator[] = [
   {
-    id: 'lightning-only', name: 'Storm Caller', icon: '⚡', category: 'challenge',
-    buff: 'Only Tesla towers may be built', nerf: '',
+    id: 'lightning-only', name: 'Missile Crisis', icon: '🚀', category: 'challenge',
+    buff: 'Only Missile Batteries may be built', nerf: '',
     apply: (m) => { m.allowedTowers = ['lightning']; },
   },
   {
     id: 'tower-cap', name: 'Minimalist', icon: '🔢', category: 'challenge',
-    buff: 'Build at most 8 towers', nerf: '',
+    buff: 'Build at most 8 batteries', nerf: '',
     apply: (m) => { m.towerCap = 8; },
   },
   {
     id: 'pacifist', name: 'No Heroics', icon: '🚫', category: 'challenge',
-    buff: 'Special abilities are disabled', nerf: '',
+    buff: 'Fire support is disabled', nerf: '',
     apply: (m) => { m.abilitiesDisabled = true; },
   },
   {
     id: 'featherweight', name: 'Featherweight', icon: '🪶', category: 'challenge',
-    buff: 'The crystal has a single life', nerf: '',
+    buff: 'The blockade has a single life', nerf: '',
     apply: (m) => { m.startLivesDelta -= 14; }, // START_LIVES 15 -> 1
   },
   {
-    id: 'boss-rush', name: 'Boss Rush', icon: '☠', category: 'challenge',
-    buff: 'A boss joins every wave', nerf: '',
+    id: 'boss-rush', name: 'Armada', icon: '☠', category: 'challenge',
+    buff: 'A warship joins every wave', nerf: '',
     apply: (m) => { m.bossEveryWave = true; },
   },
   {
-    id: 'sniper-elite', name: 'Sniper Elite', icon: '🎯', category: 'challenge',
-    buff: 'Only Sniper towers may be built', nerf: '',
+    id: 'sniper-elite', name: 'Railgun Elite', icon: '🎯', category: 'challenge',
+    buff: 'Only Railguns may be built', nerf: '',
     apply: (m) => { m.allowedTowers = ['sniper']; },
   },
   {
-    id: 'frost-bite', name: 'Frostbite', icon: '❄', category: 'challenge',
-    buff: 'Only Frost & Sniper towers', nerf: '',
+    id: 'frost-bite', name: 'Oil & Steel', icon: '🛢', category: 'challenge',
+    buff: 'Only Oil Slick & Railgun batteries', nerf: '',
     apply: (m) => { m.allowedTowers = ['frost', 'sniper']; },
   },
   {
     id: 'poverty', name: 'Poverty Run', icon: '🪙', category: 'challenge',
-    buff: 'Half starting gold, −30% kill gold', nerf: '',
+    buff: 'Half starting oil, −30% kill oil', nerf: '',
     apply: (m) => { m.startGoldMult *= 0.5; m.killGoldMult *= 0.7; },
   },
   {
     id: 'glass-world', name: 'Glass World', icon: '💎', category: 'challenge',
-    buff: '+150% tower damage, but 3 lives', nerf: '',
+    buff: '+150% battery damage, but 3 blockade', nerf: '',
     apply: (m) => { m.towerDamageMult *= 2.5; m.startLivesDelta -= 12; }, // 15 -> 3
   },
   {
     id: 'hardcore', name: 'Hardcore', icon: '🔺', category: 'challenge',
-    buff: 'Enemies have +30% HP', nerf: '',
+    buff: 'Ships have +30% HP', nerf: '',
     apply: (m) => { m.enemyHpMult *= 1.3; },
   },
 ];

@@ -37,6 +37,40 @@ function drawGrass(ctx: CanvasRenderingContext2D, size: number): void {
   }
 }
 
+function drawSand(ctx: CanvasRenderingContext2D, size: number): void {
+  // Warm desert sand: tan base, fine grain, dune ripples, a few sun-bleached pebbles.
+  ctx.fillStyle = '#d9b87a';
+  ctx.fillRect(0, 0, size, size);
+  const shades = ['#cda968', '#e2c489', '#c69e5d', '#e8cf97', '#d3ad6e'];
+  for (let i = 0; i < 520; i++) {
+    ctx.fillStyle = shades[Math.floor(Math.random() * shades.length)];
+    const r = Math.random() < 0.88 ? 1 : 2;
+    ctx.fillRect(Math.random() * size, Math.random() * size, r, r);
+  }
+  // Wind-blown dune ripples: faint horizontal arcs.
+  ctx.strokeStyle = 'rgba(150, 120, 70, 0.20)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 7; i++) {
+    const y = Math.random() * size;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    for (let x = 0; x <= size; x += 16) {
+      ctx.lineTo(x, y + Math.sin((x / size) * Math.PI * 3 + i) * 3);
+    }
+    ctx.stroke();
+  }
+  // Scattered light pebbles.
+  for (let i = 0; i < 7; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const r = 1.5 + Math.random() * 2;
+    ctx.fillStyle = '#b59b73';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * 0.8, Math.random() * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawDirt(ctx: CanvasRenderingContext2D, size: number): void {
   ctx.fillStyle = '#b39b76';
   ctx.fillRect(0, 0, size, size);
@@ -133,6 +167,13 @@ let grass: THREE.CanvasTexture[] | null = null;
 export function grassTextures(): THREE.CanvasTexture[] {
   if (!grass) grass = [0, 1, 2].map(() => canvasTexture(128, drawGrass));
   return grass;
+}
+
+/** Desert sand for the buildable shore (the coastal batteries' ground). */
+let sand: THREE.CanvasTexture[] | null = null;
+export function sandTextures(): THREE.CanvasTexture[] {
+  if (!sand) sand = [0, 1, 2].map(() => canvasTexture(128, drawSand));
+  return sand;
 }
 
 let dirt: THREE.CanvasTexture[] | null = null;

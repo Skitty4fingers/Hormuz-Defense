@@ -35,11 +35,11 @@ export interface GeneratedWave {
 }
 
 const MODIFIERS: WaveModifier[] = [
-  { id: 'fast',    name: 'LIGHTNING', hpMult: 0.85, speedMult: 1.4,  countMult: 1,   armorBonus: 0, regenBonus: 0, rewardMult: 1.1,  minWave: 3 },
-  { id: 'horde',   name: 'HORDE',     hpMult: 0.75, speedMult: 1,    countMult: 1.7, armorBonus: 0, regenBonus: 0, rewardMult: 0.8,  minWave: 3 },
-  { id: 'armored', name: 'IRONCLAD',  hpMult: 1,    speedMult: 0.95, countMult: 1,   armorBonus: 40, regenBonus: 0,  rewardMult: 1.25, minWave: 5 },
-  { id: 'regen',   name: 'UNDYING',   hpMult: 1,    speedMult: 1,    countMult: 1,   armorBonus: 0,  regenBonus: 50, rewardMult: 1.25, minWave: 7 },
-  { id: 'elite',   name: 'ELITE',     hpMult: 1.5,  speedMult: 1.05, countMult: 0.8, armorBonus: 10, regenBonus: 0,  rewardMult: 1.5,  minWave: 5 },
+  { id: 'fast',    name: 'FLANK SPEED',     hpMult: 0.85, speedMult: 1.4,  countMult: 1,   armorBonus: 0, regenBonus: 0, rewardMult: 1.1,  minWave: 3 },
+  { id: 'horde',   name: 'CONVOY',          hpMult: 0.75, speedMult: 1,    countMult: 1.7, armorBonus: 0, regenBonus: 0, rewardMult: 0.8,  minWave: 3 },
+  { id: 'armored', name: 'IRONCLAD',        hpMult: 1,    speedMult: 0.95, countMult: 1,   armorBonus: 40, regenBonus: 0,  rewardMult: 1.25, minWave: 5 },
+  { id: 'regen',   name: 'DAMAGE CONTROL',  hpMult: 1,    speedMult: 1,    countMult: 1,   armorBonus: 0,  regenBonus: 50, rewardMult: 1.25, minWave: 7 },
+  { id: 'elite',   name: 'FLAGSHIP',        hpMult: 1.5,  speedMult: 1.05, countMult: 0.8, armorBonus: 10, regenBonus: 0,  rewardMult: 1.5,  minWave: 5 },
 ];
 
 /** Budget cost, spawn pacing and availability (by global wave) per enemy type. */
@@ -80,11 +80,11 @@ function buildHint(groups: SpawnGroup[], modifier: WaveModifier | null, boss: bo
     }
   }
   const name = `${ENEMY_TYPES[bestType].name}s`;
-  return `${modifier ? modifier.name + ' ' : ''}${name}${boss ? ' + BOSS' : ''}`;
+  return `${modifier ? modifier.name + ' ' : ''}${name}${boss ? ' + WARSHIP' : ''}`;
 }
 
 export interface WaveGenOpts {
-  /** Force a boss into every wave (Boss Rush challenge). */
+  /** Force a warship into every wave (Armada challenge). */
   bossEveryWave?: boolean;
 }
 
@@ -122,7 +122,7 @@ function generateWave(rng: RNG, wave: number, gw: number, level: number, opts: W
     const scheduled = wave === 5 || wave === WAVES_PER_LEVEL;
     groups.push({
       type: 'boss',
-      // Boss Rush's extra (unscheduled) bosses stay solo so off-waves aren't brutal.
+      // Armada's extra (unscheduled) warships stay solo so off-waves aren't brutal.
       count: !scheduled ? 1 : finale ? Math.min(level, 3) : 1,
       interval: 2.5,
       delay: 3,

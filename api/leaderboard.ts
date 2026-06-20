@@ -1,4 +1,4 @@
-// Shared Crystal Defense leaderboard — Vercel serverless function backed by
+// Shared Hormuz Defense leaderboard — Vercel serverless function backed by
 // Turso (libSQL). Keeps only the top 100 scores. Light server-side validation
 // guards against obviously-forged payloads (no full game simulation).
 import type { VercelRequest, VercelResponse } from '@vercel/node';

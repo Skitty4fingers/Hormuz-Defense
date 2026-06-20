@@ -40,6 +40,10 @@ import type { RNG } from './rng';
 
 type State = 'ready' | 'idle' | 'wave' | 'dying' | 'lost';
 
+/** Battleship shelling cadence (seconds) and how far it can reach the coast. */
+const BOSS_FIRE_INTERVAL = 3.8;
+const BOSS_FIRE_RANGE = 16;
+
 interface SpawnOrder {
   at: number;
   type: string;
@@ -88,6 +92,8 @@ export class Game {
   private runStats: RunStats = Game.freshStats();
   private waveDefs: GeneratedWave[] = [];
   private spawnQueue: SpawnOrder[] = [];
+  /** How many battleships have spawned this wave (each anchors further out). */
+  private bossSpawnIndex = 0;
   private waveClock = 0;
   /** Seconds until the next wave auto-starts (negative = no countdown running). */
   private countdown = -1;
@@ -105,7 +111,7 @@ export class Game {
 
   private stars!: THREE.Points;
 
-  // Crystal health bar (billboard above the base crystal)
+  // Blockade health bar (billboard above the coastal fort)
   private crystalBar = new THREE.Group();
   private crystalFill!: THREE.Mesh;
   private crystalFillMat!: THREE.MeshBasicMaterial;
@@ -147,7 +153,7 @@ export class Game {
     );
     this.camera.position.set(9, 27, 28);
 
-    // Bloom post-processing makes crystals, beams and projectiles glow.
+    // Bloom post-processing makes the fort beacon, beams and projectiles glow.
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.composer.addPass(new UnrealBloomPass(
@@ -212,7 +218,7 @@ export class Game {
     this.scene.add(sun);
   }
 
-  /** Faint stars on a dome far beyond the island; they ignore the scene fog. */
+  /** Faint stars on a dome far beyond the strait; they ignore the scene fog. */
   private buildStars(): void {
     const count = 700;
     const positions = new Float32Array(count * 3);
@@ -370,20 +376,20 @@ export class Game {
     if (m.armorPierce > 0) out.push(`+${m.armorPierce} pierce`);
     mult('Cost', m.towerCostMult);
     mult('Sell', m.sellRefundMult);
-    mult('Kill gold', m.killGoldMult);
-    mult('Start gold', m.startGoldMult);
-    if (m.startLivesDelta !== 0) out.push(`${m.startLivesDelta > 0 ? '+' : ''}${m.startLivesDelta} lives`);
-    mult('Mana regen', m.manaRegenMult);
-    mult('Mana max', m.manaMaxMult);
-    mult('Boss gain', m.bossMultGainMult);
-    mult('Enemy HP', m.enemyHpMult);
+    mult('Kill oil', m.killGoldMult);
+    mult('Start oil', m.startGoldMult);
+    if (m.startLivesDelta !== 0) out.push(`${m.startLivesDelta > 0 ? '+' : ''}${m.startLivesDelta} blockade`);
+    mult('Wrap regen', m.manaRegenMult);
+    mult('Wrap max', m.manaMaxMult);
+    mult('Warship gain', m.bossMultGainMult);
+    mult('Ship HP', m.enemyHpMult);
     if (m.allowedTowers) {
       const names = m.allowedTowers.map((id) => TOWER_TYPES.find((t) => t.id === id)?.name ?? id);
       out.push(`Only: ${names.join(', ')}`);
     }
-    if (m.towerCap !== null) out.push(`Max ${m.towerCap} towers`);
-    if (m.abilitiesDisabled) out.push('Abilities off');
-    if (m.bossEveryWave) out.push('Boss every wave');
+    if (m.towerCap !== null) out.push(`Max ${m.towerCap} batteries`);
+    if (m.abilitiesDisabled) out.push('Fire support off');
+    if (m.bossEveryWave) out.push('Warship every wave');
     return out;
   }
 
@@ -454,7 +460,7 @@ export class Game {
     const fillGeo = new THREE.PlaneGeometry(2.5, 0.2);
     fillGeo.translate(1.25, 0, 0.01); // left-anchored so scale.x shrinks rightwards
     this.crystalFillMat = new THREE.MeshBasicMaterial({
-      color: 0x55ccff, depthTest: false, transparent: true,
+      color: 0x44dd55, depthTest: false, transparent: true,
     });
     this.crystalFill = new THREE.Mesh(fillGeo, this.crystalFillMat);
     this.crystalFill.position.x = -1.25;
@@ -464,15 +470,15 @@ export class Game {
   }
 
   private positionCrystalBar(): void {
-    this.crystalBar.position.copy(this.map.basePosition);
-    this.crystalBar.position.y = 4.1;
+    this.crystalBar.position.copy(this.map.fortPosition);
+    this.crystalBar.position.y = 4.4;
   }
 
   private updateCrystalBar(): void {
     const frac = Math.max(0, Math.min(this.lives / this.maxLives, 1));
     this.crystalFill.scale.x = frac;
-    // Cyan when healthy, shifting to red as the crystal weakens.
-    this.crystalFillMat.color.setHSL(0.52 * frac, 0.85, 0.55);
+    // Green blockade, shifting to red as ships break through.
+    this.crystalFillMat.color.setHSL(0.33 * frac, 0.85, 0.5);
   }
 
   private bindUI(): void {
@@ -583,6 +589,7 @@ export class Game {
     this.waveNumber++;
     this.waveClock = 0;
     this.spawnQueue = [];
+    this.bossSpawnIndex = 0;
 
     const def = this.waveDefs[this.waveNumber - 1];
     const mod = def.modifier;
@@ -616,7 +623,7 @@ export class Game {
     music.setScene(def.boss ? 'boss' : 'combat');
     if (def.boss) {
       this.ui.showBanner(
-        this.waveNumber === WAVES_PER_LEVEL ? '☠ LEVEL BOSS ☠' : '⚠ BOSS WAVE ⚠', 'boss',
+        this.waveNumber === WAVES_PER_LEVEL ? '☠ BATTLESHIP GROUP INBOUND ☠' : '⚓ WARSHIP INBOUND ⚓', 'boss',
       );
       sfx.bossWarn();
     } else {
@@ -630,10 +637,15 @@ export class Game {
 
   private spawnEnemy(order: SpawnOrder): void {
     const enemy = new Enemy(ENEMY_TYPES[order.type], order.opts);
-    enemy.update(0, this.map); // snap to path start
+    if (enemy.isBoss) {
+      // Each battleship holds station a little further down the strait.
+      enemy.setAnchor(this.map.bossAnchorDist(this.bossSpawnIndex++));
+      enemy.bombardCooldown = 2.5; // a beat before the first salvo
+    }
+    enemy.update(0, this.map); // snap to lane start (the oil port)
     this.enemies.push(enemy);
     this.scene.add(enemy.group);
-    this.map.portalBurst();
+    this.map.portBurst();
   }
 
   private endWave(): void {
@@ -646,7 +658,7 @@ export class Game {
     }
     this.state = 'idle';
     this.countdown = WAVE_COUNTDOWN;
-    this.ui.showBanner(`Wave ${this.waveNumber} cleared! +${bonus} gold`);
+    this.ui.showBanner(`Wave ${this.waveNumber} cleared! +${bonus} oil`);
     sfx.waveClear();
     music.setScene('build'); // ease back to the calm build loop between waves
     this.syncStats();
@@ -684,7 +696,7 @@ export class Game {
     music.setLevel(this.level);   // new level → new key + progression
     music.setScene('build');      // calm down after the level-boss
     this.ui.showBanner(
-      `LEVEL ${this.level - 1} CLEARED! +${salvage}g salvage — new battlefield!`, 'boss',
+      `LEVEL ${this.level - 1} CLEARED! +${salvage} oil salvaged — heavier traffic inbound!`, 'boss',
     );
     sfx.levelUp();
     this.syncStats();
@@ -705,12 +717,12 @@ export class Game {
     this.deselect();
     this.cancelMeteor();
 
-    // Shatter the crystal, blinding flash, then a staggered burst of explosions.
-    this.map.explodeCrystal();
+    // Topple the fort, blinding flash, then a staggered burst of oil fires.
+    this.map.explodeFort();
     this.ui.flashScreen();
     sfx.meteorImpact();
-    const base = this.map.basePosition;
-    this.addVfx(new Explosion(base.clone().setY(1.6), 4.6, 0xfff0c0, 0.5));
+    const base = this.map.fortPosition;
+    this.addVfx(new Explosion(base.clone().setY(1.6), 4.6, 0xffb060, 0.5));
     for (let i = 0; i < 6; i++) {
       window.setTimeout(() => {
         if (this.state !== 'dying') return;
@@ -733,8 +745,8 @@ export class Game {
     const board = await fetchScores(this.runKind, this.runChallenge());
     const canEnter = qualifies(this.score, board);
     this.ui.showGameOver(
-      'THE CRYSTAL HAS FALLEN',
-      `You survived to Level ${this.level}, wave ${this.waveNumber}.<br>Final score: <b>${this.score.toLocaleString()}</b>`,
+      'THE BLOCKADE HAS FALLEN',
+      `You held the strait to Level ${this.level}, wave ${this.waveNumber}.<br>Final score: <b>${this.score.toLocaleString()}</b>`,
       canEnter,
     );
     if (!canEnter) this.ui.renderScores(board, -1);
@@ -745,10 +757,10 @@ export class Game {
   private fire = (tower: Tower, target: Enemy): void => {
     sfx.shoot(tower.spec.id);
     tower.getMuzzleWorld(this.tmpV);
-    if (tower.spec.chain) {
-      this.fireChain(tower, target);
+    if (tower.spec.missiles) {
+      this.fireBarrage(tower, target);
     } else if (tower.spec.projectileSpeed === 0) {
-      // Hitscan beam: instant damage plus a fading line.
+      // Railgun hitscan: instant slug plus a fading rail trail.
       const to = target.group.position.clone();
       to.y += target.hitY;
       this.addVfx(new Beam(this.tmpV, to, tower.spec.color));
@@ -765,6 +777,7 @@ export class Game {
         slowDuration: tower.spec.slowDuration,
         exposesMult: tower.spec.exposesMult,
         big: tower.spec.id === 'cannon',
+        kind: tower.spec.id === 'rapid' ? 'tracer' : tower.spec.id === 'frost' ? 'oil' : 'shell',
       };
       const p = new Projectile(params, this.tmpV, target, tower);
       this.projectiles.push(p);
@@ -772,36 +785,40 @@ export class Game {
     }
   };
 
-  /** Lightning: jumps from the target to the nearest unhit enemy, with damage falloff. */
-  private fireChain(tower: Tower, primary: Enemy): void {
-    const falloff = [1, 0.65, 0.5, 0.4, 0.3];
-    const hits: Enemy[] = [primary];
-    let last = primary;
-    while (hits.length < tower.chainTargets) {
-      let best: Enemy | null = null;
-      let bestD2 = 16; // max jump distance 4 units
-      for (const e of this.enemies) {
-        if (!e.alive || hits.includes(e)) continue;
-        const d2 = e.group.position.distanceToSquared(last.group.position);
-        if (d2 < bestD2) {
-          bestD2 = d2;
-          best = e;
-        }
-      }
-      if (!best) break;
-      hits.push(best);
-      last = best;
-    }
+  /**
+   * Missile battery: launch a barrage of homing missiles (Lv.1 = 1, +1 per level),
+   * spread across the furthest-along ships in range — re-targeting the primary
+   * when there aren't enough distinct targets.
+   */
+  private fireBarrage(tower: Tower, primary: Enemy): void {
+    const count = tower.missileCount;
+    const r2 = tower.range * tower.range;
+    const px = tower.position.x;
+    const pz = tower.position.z;
+    const inRange = this.enemies
+      .filter((e) => {
+        if (!e.alive) return false;
+        const dx = e.group.position.x - px;
+        const dz = e.group.position.z - pz;
+        return dx * dx + dz * dz <= r2;
+      })
+      .sort((a, b) => b.dist - a.dist);
 
     tower.getMuzzleWorld(this.tmpV);
-    let from = this.tmpV.clone();
-    hits.forEach((e, i) => {
-      const to = e.group.position.clone();
-      to.y += e.hitY;
-      this.addVfx(new Beam(from, to, tower.spec.color, true));
-      this.hitEnemy(e, Math.round(tower.damage * (falloff[i] ?? 0.3)), tower);
-      from = to;
-    });
+    for (let i = 0; i < count; i++) {
+      const target = inRange[i] ?? primary;
+      if (!target || !target.alive) continue;
+      const params: ShotParams = {
+        damage: tower.damage,
+        speed: tower.spec.projectileSpeed,
+        color: tower.spec.color,
+        big: false,
+        kind: 'missile',
+      };
+      const p = new Projectile(params, this.tmpV.clone(), target, tower);
+      this.projectiles.push(p);
+      this.scene.add(p.mesh);
+    }
   }
 
   private onProjectileHit(p: Projectile): void {
@@ -830,7 +847,7 @@ export class Game {
 
   private hitEnemy(e: Enemy, dmg: number, killer?: Tower): void {
     if (!e.alive) return;
-    // Some enemies (Troll) shrug off a fraction of lightning/Tesla damage.
+    // Some ships (Repair Tender) shrug off a fraction of missile-salvo damage.
     if (killer?.spec.id === 'lightning' && e.lightningResist > 0) {
       dmg = Math.round(dmg * (1 - e.lightningResist));
     }
@@ -849,17 +866,8 @@ export class Game {
       this.mana = Math.min(this.manaMax, this.mana + MANA_PER_KILL);
       this.runStats.enemiesKilled++;
 
-      if (e.spec.shape === 'boss') {
-        // Bosses are the run's high-score moments: each one escalates the multiplier.
-        this.score += Math.round(e.reward * 10 * this.bossMult);
-        this.runStats.bossesKilled++;
-        this.ui.showBanner(`☠ BOSS DOWN ×${this.bossMult.toFixed(1)}!`, 'boss');
-        this.bossMult = Math.min(BOSS_MULT_MAX, this.bossMult + BOSS_MULT_STEP * this.mods.bossMultGainMult);
-        this.runStats.maxBossMult = Math.max(this.runStats.maxBossMult, this.bossMult);
-        this.ui.setBossMult(this.bossMult);
-      } else {
-        this.score += e.reward * 10;
-      }
+      // Battleships are never sunk (handled separately); only escort ships die here.
+      this.score += e.reward * 10;
 
       this.addVfx(new Explosion(
         e.group.position.clone().setY(e.hitY), 0.9 + e.spec.size * 0.4, e.spec.color,
@@ -873,6 +881,76 @@ export class Game {
     this.scene.add(v.obj);
   }
 
+  // ---------------------------------------------------------------- battleships
+
+  /**
+   * Offshore bombarders. A battleship sails in, anchors mid-strait, and shells
+   * your batteries on a steady cadence. It can never be sunk — but burst its HP
+   * to zero (suppressed) and it weighs anchor early, and once every escort ship
+   * is cleared it leaves on its own. Either way it never reaches the blockade.
+   */
+  private handleBattleships(dt: number): void {
+    let escortAlive = false;
+    for (const e of this.enemies) if (e.alive && !e.isBoss) { escortAlive = true; break; }
+    if (!escortAlive) for (const o of this.spawnQueue) if (o.type !== 'boss') { escortAlive = true; break; }
+    const escortsCleared = !escortAlive;
+
+    for (const boss of this.enemies) {
+      if (!boss.alive || !boss.isBoss || !boss.anchored) continue;
+      if (boss.suppressed || (escortsCleared && boss.canDepart)) {
+        this.departBoss(boss);
+        continue;
+      }
+      boss.bombardCooldown -= dt;
+      if (boss.bombardCooldown <= 0) {
+        boss.bombardCooldown = BOSS_FIRE_INTERVAL;
+        this.bombardBattery(boss);
+      }
+    }
+  }
+
+  /** A battleship lobs a telegraphed shell at a random in-range battery. */
+  private bombardBattery(boss: Enemy): void {
+    const inRange = this.towers.filter(
+      (t) => t.position.distanceTo(boss.group.position) <= BOSS_FIRE_RANGE,
+    );
+    if (inRange.length === 0) return;
+    // Math.random (not the seeded rng) so daily-challenge wave generation stays
+    // reproducible regardless of which batteries a given player loses.
+    const target = inRange[Math.floor(Math.random() * inRange.length)];
+    sfx.bossWarn();
+    const at = target.position.clone();
+    this.addVfx(new Meteor(at.clone().setY(0.4), () => {
+      if (!this.towers.includes(target)) return; // already sold/destroyed
+      sfx.explosion();
+      this.addVfx(new Explosion(at.clone().setY(0.6), 2.0, 0xffa94d, 0.45));
+      this.destroyTower(target);
+      this.ui.showBanner('⚓ Battery lost to naval shelling!', 'boss', 1.6);
+    }));
+  }
+
+  /** Remove a battery destroyed by battleship shelling (no refund). */
+  private destroyTower(t: Tower): void {
+    this.map.free(t.col, t.row);
+    this.scene.remove(t.group);
+    this.towers = this.towers.filter((x) => x !== t);
+    if (this.selected === t) this.deselect();
+    this.syncStats();
+  }
+
+  /** A battleship is driven off: award repel score + escalate the multiplier. */
+  private departBoss(boss: Enemy): void {
+    boss.depart();
+    this.score += Math.round(boss.reward * 10 * this.bossMult);
+    this.runStats.bossesKilled++;
+    this.ui.showBanner(`⚓ WARSHIP DRIVEN OFF ×${this.bossMult.toFixed(1)}!`, 'boss');
+    this.bossMult = Math.min(BOSS_MULT_MAX, this.bossMult + BOSS_MULT_STEP * this.mods.bossMultGainMult);
+    this.runStats.maxBossMult = Math.max(this.runStats.maxBossMult, this.bossMult);
+    this.ui.setBossMult(this.bossMult);
+    sfx.levelUp();
+    this.syncStats();
+  }
+
   // ---------------------------------------------------------------- abilities
 
   /** Abilities start locked; gold unlocks them, then upgrades them up to Lv.5. */
@@ -881,7 +959,7 @@ export class Game {
     const spec = ABILITIES.find((a) => a.id === id);
     if (!spec || (this.abilityLevels[id] ?? 0) >= 1) return;
     if (this.gold < spec.unlockCost) {
-      this.ui.showBanner('Not enough gold to unlock!');
+      this.ui.showBanner('Not enough oil to unlock!');
       return;
     }
     this.gold -= spec.unlockCost;
@@ -902,7 +980,7 @@ export class Game {
     if (level < 1 || level >= ABILITY_MAX_LEVEL) return;
     const cost = abilityUpgradeCost(spec, level);
     if (this.gold < cost) {
-      this.ui.showBanner('Not enough gold to upgrade!');
+      this.ui.showBanner('Not enough oil to upgrade!');
       return;
     }
     this.gold -= cost;
@@ -927,7 +1005,7 @@ export class Game {
     if (this.state !== 'wave' || this.paused) return;
     if ((this.cooldowns[id] ?? 0) > 0) return;
     if (this.mana < spec.manaCost) {
-      this.ui.showBanner('Not enough mana!');
+      this.ui.showBanner('Not enough turban wraps!');
       return;
     }
 
@@ -942,7 +1020,7 @@ export class Game {
 
     if (id === 'heal') {
       if (this.lives >= this.maxLives) {
-        this.ui.showBanner('Crystal already at full health!');
+        this.ui.showBanner('Blockade already at full strength!');
         return;
       }
       const amt = healAmount(level);
@@ -951,8 +1029,8 @@ export class Game {
       this.lives = Math.min(this.maxLives, this.lives + amt);
       this.updateCrystalBar();
       sfx.heal();
-      this.ui.showBanner(`Crystal repaired +${amt}!`);
-      this.addVfx(new Explosion(this.map.basePosition.clone().setY(1.5), 2.5, 0x3ecf6e, 0.5));
+      this.ui.showBanner(`Blockade reinforced +${amt}!`);
+      this.addVfx(new Explosion(this.map.fortPosition.clone().setY(1.5), 2.5, 0x3ecf6e, 0.5));
       this.syncStats();
       return;
     }
@@ -963,7 +1041,7 @@ export class Game {
       this.frenzyTimer = frenzyDuration(level);
       this.frenzyMultActive = frenzyMult(level);
       sfx.frenzy();
-      this.ui.showBanner(`⚡ FRENZY! ×${frenzyMult(level).toFixed(1)} fire rate`);
+      this.ui.showBanner(`⚡ BATTLE STATIONS! ×${frenzyMult(level).toFixed(1)} fire rate`);
     }
   }
 
@@ -994,7 +1072,7 @@ export class Game {
     const l = Math.max(level, 1);
     const cd = `${abilityCooldown(l)}s CD`;
     if (id === 'meteor') return `${meteorDamage(l).toLocaleString()} dmg · ${meteorRadius(l).toFixed(1)} radius · ${cd}`;
-    if (id === 'heal') return `+${healAmount(l)} crystal HP · ${cd}`;
+    if (id === 'heal') return `+${healAmount(l)} blockade · ${cd}`;
     if (id === 'frenzy') return `×${frenzyMult(l).toFixed(1)} fire rate · ${frenzyDuration(l)}s · ${cd}`;
     return '';
   }
@@ -1157,9 +1235,9 @@ export class Game {
   private tryPlaceTower(): void {
     if (!this.placing || !this.hoverCell) return;
     if (!this.hoverValid) {
-      if (!this.towerAllowed(this.placing.id)) this.ui.showBanner('That tower is locked this challenge.');
-      else if (!this.underTowerCap()) this.ui.showBanner(`Tower limit reached (${this.mods.towerCap}).`);
-      else if (this.gold < this.towerCost(this.placing)) this.ui.showBanner('Not enough gold!');
+      if (!this.towerAllowed(this.placing.id)) this.ui.showBanner('That battery is locked this challenge.');
+      else if (!this.underTowerCap()) this.ui.showBanner(`Battery limit reached (${this.mods.towerCap}).`);
+      else if (this.gold < this.towerCost(this.placing)) this.ui.showBanner('Not enough oil!');
       return;
     }
     const { col, row } = this.hoverCell;
@@ -1199,7 +1277,7 @@ export class Game {
     const t = this.selected;
     if (!t || t.upgradePrice === null) return;
     if (this.gold < t.upgradePrice) {
-      this.ui.showBanner('Not enough gold!');
+      this.ui.showBanner('Not enough oil!');
       return;
     }
     this.gold -= t.upgradePrice;
@@ -1397,7 +1475,8 @@ export class Game {
       }
     }
 
-    // Enemies
+    // Ships: every escort that slips out to open ocean costs blockade integrity.
+    // Battleships (livesCost 0) never leak — they're handled separately.
     let leaked = 0;
     for (const e of this.enemies) {
       e.update(dt, this.map);
@@ -1405,11 +1484,11 @@ export class Game {
     }
     if (leaked > 0) {
       this.lives = Math.max(0, this.lives - leaked);
-      this.map.flashCrystal();
+      this.map.flashFort();
       sfx.crystalHit();
       this.updateCrystalBar();
       this.addVfx(new Explosion(
-        this.map.basePosition.clone().setY(1.6), 1.8, 0xff4040, 0.4,
+        this.map.fortPosition.clone().setY(1.6), 1.8, 0xff4040, 0.4,
       ));
       this.syncStats();
       if (this.lives <= 0) {
@@ -1417,6 +1496,7 @@ export class Game {
         return;
       }
     }
+    this.handleBattleships(dt);
     this.enemies = this.enemies.filter((e) => {
       if (!e.alive) this.scene.remove(e.group);
       return e.alive;

@@ -190,7 +190,7 @@ export class UI {
   /**
    * Renders the fetched shared leaderboard into the splash panel. Arcade is one
    * global board; Daily adds a selector for each of the rotating challenge types,
-   * so you can browse the all-time best for Boss Rush, Storm Caller, etc.
+   * so you can browse the all-time best for Armada, Missile Crisis, etc.
    */
   showSplashLeaderboard(entries: ScoreEntry[], kind: RunKind, challenge: number | null = null): void {
     this.boardEntries = entries;
@@ -239,7 +239,7 @@ export class UI {
     const towerRows = TOWER_TYPES.map((t) =>
       `<tr>` +
       `<td><span class="swatch" style="background:${colorHex(t.color)}"></span>${t.name}</td>` +
-      `<td class="num">${t.cost}g</td>` +
+      `<td class="num">${t.cost} oil</td>` +
       `<td>${t.role ?? ''}</td>` +
       `<td class="weak">${t.weakness ?? ''}</td>` +
       `</tr>`,
@@ -258,20 +258,20 @@ export class UI {
     const abilityScale = (id: string): string => {
       const lo = 1, hi = ABILITY_MAX_LEVEL;
       if (id === 'meteor') return `${meteorDamage(lo).toLocaleString()} → ${meteorDamage(hi).toLocaleString()} dmg`;
-      if (id === 'heal') return `+${healAmount(lo)} → +${healAmount(hi)} crystal HP`;
+      if (id === 'heal') return `+${healAmount(lo)} → +${healAmount(hi)} blockade`;
       if (id === 'frenzy') return `×${frenzyMult(lo).toFixed(1)} → ×${frenzyMult(hi).toFixed(1)} fire rate`;
       return '';
     };
     const abilityRows = ABILITIES.map((a) =>
       `<tr>` +
-      `<td><b style="color:${a.color}">${a.icon} ${a.name}</b><br><span class="fine">${a.key} · ${a.manaCost} mana</span></td>` +
+      `<td><b style="color:${a.color}">${a.icon} ${a.name}</b><br><span class="fine">${a.key} · ${a.manaCost} wraps</span></td>` +
       `<td>${abilityScale(a.id)}</td>` +
-      `<td class="num">${a.unlockCost}g → ${abilityUpgradeCost(a, ABILITY_MAX_LEVEL - 1).toLocaleString()}g</td>` +
+      `<td class="num">${a.unlockCost} → ${abilityUpgradeCost(a, ABILITY_MAX_LEVEL - 1).toLocaleString()} oil</td>` +
       `</tr>`,
     ).join('');
 
     const draftRows = `<li><b>Level 3 onward:</b> every level you <b>draft 1 of 3</b> mutators.</li>` +
-      `<li>Each has <b>one buff and one nerf</b> (e.g. Glass Cannon: +100% damage / −5 lives), so they stay net-neutral and the leaderboard stays fair.</li>` +
+      `<li>Each has <b>one buff and one nerf</b> (e.g. Glass Cannon: +100% damage / −5 blockade), so they stay net-neutral and the leaderboard stays fair.</li>` +
       `<li>Picks <b>stack and compound</b> for the rest of the run — your build path is part of your score.</li>`;
 
     const dailyRows = DAILY_CHALLENGES.map((c) =>
@@ -280,32 +280,34 @@ export class UI {
 
     return (
       `<h2>How to Play</h2>` +
-      `<p>Build towers on the grass to stop monsters marching down the path. Every leak ` +
-      `chips your crystal's health — lose all of it and the run ends. Survive ` +
-      `${WAVES_PER_LEVEL} waves to clear a level: the map regenerates harder, your towers ` +
-      `are salvaged for 60% gold, and the difficulty climbs forever. Earn gold from kills ` +
-      `and wave bonuses; spend mana on special abilities.</p>` +
+      `<p>You command the desert coastal batteries of the Strait of Hormuz. Convoys depart the ` +
+      `oil port and try to run the strait out to open ocean — every ship that escapes chips your ` +
+      `<b>blockade</b>, and when it falls the run ends. Hold ${WAVES_PER_LEVEL} waves to clear a ` +
+      `level: the convoys get heavier, your batteries are salvaged for 60% oil, and the pressure ` +
+      `climbs forever. Earn <b>oil</b> from kills and wave bonuses; spend <b>turban wraps</b> on fire support.</p>` +
 
-      `<h3>Towers</h3>` +
+      `<h3>Batteries</h3>` +
       `<table class="info-table">` +
-      `<tr><th>Tower</th><th>Cost</th><th>Strength</th><th>Weakness</th></tr>${towerRows}</table>` +
-      `<p class="fine">Click a built tower to upgrade it (up to Lv.${MAX_LEVEL}) or sell it.</p>` +
+      `<tr><th>Battery</th><th>Cost</th><th>Strength</th><th>Weakness</th></tr>${towerRows}</table>` +
+      `<p class="fine">Click a built battery to upgrade it (up to Lv.${MAX_LEVEL}) or sell it.</p>` +
 
-      `<h3>Enemies</h3>` +
+      `<h3>Ships</h3>` +
       `<table class="info-table">` +
-      `<tr><th>Enemy</th><th>Trait</th><th>Counter</th></tr>${enemyRows}</table>` +
+      `<tr><th>Ship</th><th>Trait</th><th>Counter</th></tr>${enemyRows}</table>` +
 
-      `<h3>Special Abilities</h3>` +
-      `<p>Abilities start <b>locked</b> — unlock each for just <b>100g</b>, then upgrade to ` +
-      `Lv.${ABILITY_MAX_LEVEL}. Upgrades scale hard (the final tier costs ~100,000g) but so does ` +
-      `the payoff, and the <b>cooldown drops from 45s to 25s</b> as you level. Casting costs mana.</p>` +
+      `<h3>Fire Support</h3>` +
+      `<p>Fire support starts <b>locked</b> — unlock each for just <b>100 oil</b>, then upgrade to ` +
+      `Lv.${ABILITY_MAX_LEVEL}. Upgrades scale hard (the final tier costs ~100,000 oil) but so does ` +
+      `the payoff, and the <b>cooldown drops from 45s to 25s</b> as you level. Calling it in costs wraps.</p>` +
       `<table class="info-table">` +
-      `<tr><th>Ability</th><th>Lv.1 → Lv.5</th><th>Unlock → Lv.5 cost</th></tr>${abilityRows}</table>` +
+      `<tr><th>Support</th><th>Lv.1 → Lv.5</th><th>Unlock → Lv.5 cost</th></tr>${abilityRows}</table>` +
 
-      `<h3>Boss Multiplier</h3>` +
-      `<p>Bosses are the run's high-score moments: every boss you slay <b>raises a score ` +
-      `multiplier</b> that boosts the points from each later boss. Survive deep, fell many ` +
-      `bosses, climb the board.</p>` +
+      `<h3>US Navy Battleships</h3>` +
+      `<p>On boss waves a <b>US Navy battleship</b> sails in and anchors offshore, shelling your ` +
+      `batteries (a shell destroys the battery it lands on — sell threatened ones for partial oil ` +
+      `or keep them clear of the shoreline). It <b>cannot be sunk</b>: sink its escort ships to make ` +
+      `it weigh anchor, or burst its hull to zero to force an early retreat. Each warship you drive ` +
+      `off <b>raises a score multiplier</b> that boosts every later one. It never reaches the blockade.</p>` +
 
       `<h3>Mutators (Arcade Draft)</h3>` +
       `<ul class="controls-list">${draftRows}</ul>` +
@@ -318,10 +320,10 @@ export class UI {
 
       `<h3>Controls</h3>` +
       `<ul class="controls-list">` +
-      `<li><b>1&ndash;6</b> select a tower to build · click a tile to place</li>` +
-      `<li><b>Q / W / E</b> cast Meteor / Heal / Frenzy</li>` +
+      `<li><b>1&ndash;6</b> select a battery to build · click the shore to emplace</li>` +
+      `<li><b>Q / W / E</b> call in Air Strike / Reinforce / Battle Stations</li>` +
       `<li><b>Space</b> start the next wave · <b>Esc</b> cancel placement</li>` +
-      `<li><b>M</b> toggle sound · click a tower to upgrade or sell</li>` +
+      `<li><b>M</b> toggle sound · click a battery to upgrade or sell</li>` +
       `<li><b>Right-drag</b> rotate · <b>Middle-drag</b> pan · <b>Scroll</b> zoom</li>` +
       `<li><b>Restart</b> returns to the menu to pick a mode.</li>` +
       `</ul>`
@@ -341,7 +343,7 @@ export class UI {
         `<span class="tower-key">${i + 1}</span>` +
         `<div class="tower-icon" style="background:${colorHex(spec.color)}"></div>` +
         `<div class="tower-name">${spec.name}</div>` +
-        `<div class="tower-cost">&#9679; ${spec.cost}</div>`;
+        `<div class="tower-cost">&#128738; ${spec.cost}</div>`;
       card.addEventListener('click', () => this.onSelectTower(spec.id));
       this.palette.appendChild(card);
       this.cards.set(spec.id, card);
@@ -353,8 +355,8 @@ export class UI {
       const row = document.createElement('div');
       row.className = 'ability-row locked';
       row.title =
-        `${a.description}\nHotkey: ${a.key} · Cooldown ${a.cooldown}s · ${a.manaCost} mana\n` +
-        `Unlock for ${a.unlockCost}g, then upgrade with gold.`;
+        `${a.description}\nHotkey: ${a.key} · Cooldown ${a.cooldown}s · ${a.manaCost} wraps\n` +
+        `Unlock for ${a.unlockCost} oil, then upgrade with oil.`;
       row.innerHTML =
         `<div class="ability-icon" style="background:${a.color}">${a.icon}</div>` +
         `<div class="ability-main">` +
@@ -364,7 +366,7 @@ export class UI {
           `</div>` +
           `<span class="ability-effect"></span>` +
           `<div class="ability-bottom">` +
-            `<span class="ability-sub">${a.manaCost} mana</span>` +
+            `<span class="ability-sub">${a.manaCost} wraps</span>` +
             `<span class="ability-cd"></span>` +
             `<button class="ability-action btn"></button>` +
           `</div>` +
@@ -414,11 +416,11 @@ export class UI {
 
       const btn = row.querySelector('.ability-action') as HTMLButtonElement;
       if (!s.unlocked) {
-        btn.textContent = `Unlock ${s.unlockCost}g`;
+        btn.textContent = `Unlock ${s.unlockCost}`;
         btn.className = 'ability-action btn buy';
         btn.disabled = !s.affordableUnlock;
       } else if (s.upgradeCost !== null) {
-        btn.textContent = `▲ ${s.upgradeCost}g`;
+        btn.textContent = `▲ ${s.upgradeCost}`;
         btn.className = 'ability-action btn upgrade';
         btn.disabled = !s.affordableUpgrade;
       } else {
@@ -481,16 +483,16 @@ export class UI {
 
   showPlacingInfo(spec: TowerSpec): void {
     this.info.innerHTML =
-      `<b style="color:${colorHex(spec.color)}">${spec.name} Tower</b>` +
-      `<span class="sep">|</span> Cost <b style="color:#ffc94d">${spec.cost}</b>` +
-      `<span class="sep">|</span> Click a tile to build · Esc to cancel`;
+      `<b style="color:${colorHex(spec.color)}">${spec.name}</b>` +
+      `<span class="sep">|</span> Cost <b style="color:#ffc94d">${spec.cost} oil</b>` +
+      `<span class="sep">|</span> Click the shore to emplace · Esc to cancel`;
     this.info.classList.remove('hidden');
   }
 
   showMeteorInfo(): void {
     this.info.innerHTML =
-      `<b style="color:#ff7a3c">☄ Meteor Strike</b>` +
-      `<span class="sep">|</span> Click the map to call it down · Esc to cancel`;
+      `<b style="color:#ff7a3c">✈ Air Strike</b>` +
+      `<span class="sep">|</span> Click the strait to call it in · Esc to cancel`;
     this.info.classList.remove('hidden');
   }
 
@@ -505,7 +507,7 @@ export class UI {
       `<span class="sep">|</span> ${tower.fireRate.toFixed(2)}/s` +
       `<span class="sep">|</span> Kills ${tower.kills}` +
       (up !== null
-        ? `<button id="btn-upgrade" class="btn upgrade">Upgrade ${up}g</button>`
+        ? `<button id="btn-upgrade" class="btn upgrade">Upgrade ${up}</button>`
         : `<span class="maxed">MAX Lv.${MAX_LEVEL}</span>`) +
       `<button id="btn-sell" class="btn danger">Sell +${refund}</button>`;
     this.info.classList.remove('hidden');

@@ -30,7 +30,9 @@ const midi = (n: number): number => 440 * Math.pow(2, (n - 69) / 12);
 const POWER = [0, 7, 12];       // root + fifth + octave (heavy, neutral)
 const TRITONE = [0, 6, 12];     // root + tritone + octave (very tense)
 const CLUSTER = [0, 1, 7];      // root + b2 + fifth (dissonant horror)
-const BOSS_CHORD = [0, 6, 7, 12]; // tritone dissonance for boss scenes
+// Hijaz maqam colour (root + b2 + major 3rd + fifth) — the signature Middle-Eastern
+// sound, saved for when a US Navy battleship steams into the strait.
+const BOSS_CHORD = [0, 1, 4, 7];
 const BASE_TONIC = 50; // D3
 // Per-level key (semitone transposition), cycling 12 — keeps levels distinct.
 const LEVEL_TONIC = [0, -5, 4, -7, 2, 7, -3, 5, -2, -9, 3, -6];
